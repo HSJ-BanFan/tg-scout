@@ -1,0 +1,93 @@
+# tg-scout
+
+Strictly **read-only** Python CLI (`tg-scout`) for AI agents and developers to inspect subscribed Telegram channels, groups, forum topics, and discussion threads while unconditionally blocking private 1-on-1 DMs and bot chats.
+
+## Features
+
+- **Strictly Read-Only MTProto Client**: Opens your local Telethon `.session` SQLite database in read-only URI mode (`?mode=ro`) into an in-memory `MemorySession` (`receive_updates=False`). Zero write, send, join, or folder-mutation APIs are imported or called.
+- **Hard Privacy Gate**: Unconditionally blocks `private` DMs and `bot` chats across `folders`, `chats`, `topics`, `read`, `digest`, `thread`, and `media`.
+- **Direct Message Permalinks (`url`)**: Every normalized item includes `https://t.me/<username>/<id>` or `https://t.me/c/<entity_id>/<id>`.
+- **Album / Media-Group Merging (`grouped_id`)**: Multi-photo/document Telegram albums sharing a `grouped_id` merge into one logical item (`grouped_msg_ids`, `media_items`), and `--cursor --commit` advances past `max(grouped_msg_ids)`.
+- **Cross-Channel Digest Deduplication (`also_in`)**: `digest` strips trailing `@channel` / `t.me/...` signatures and folds exact or near-duplicate reposts (character trigram Jaccard similarity `>= 0.82`) onto the highest-engagement source (`--no-dedup` disables).
+- **Non-Destructive Noise Flagging & Rules (`noise_flags`, `--drop-noise`)**: Normalizes text (NFKC + zero-width + separator/CJK-space de-obfuscation) to flag `multi_bot_mention`, `empty_message`, `blocked_sender`, `stopword:<word>`, or `regex:<name>` without hiding messages unless `--drop-noise` is passed.
+- **Named Incremental Cursors**: Per-agent cursors (`--cursor <name>`) read oldest-to-newest (`reverse=True`) and never mutate state unless `--commit` is passed.
+- **Context-Budget Guardrails**: Enforces `--limit`, `--max-message-chars`, and `--max-chars` serialization caps with `next_offset_id` / `next_min_id` pagination.
+
+## Installation (Windows / macOS / Linux)
+
+Requires Python `>=3.12` and [`uv`](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/HSJ-BanFan/tg-scout.git
+cd tg-scout
+uv sync --dev
+uv tool install -e .
+```
+
+## Setup & Configuration
+
+### Option A: Standalone Setup (Recommended for Most Users)
+
+1. Get your `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org).
+2. Run the interactive one-time login helper to create `~/.config/tg-scout/config.json` and `~/.config/tg-scout/user_session.session`:
+
+```bash
+uv run python scripts/login.py
+```
+
+Or copy `config.example.json` to `~/.config/tg-scout/config.json` and point `TG_SCOUT_SESSION` to an existing Telethon `.session` file.
+
+### Option B: Automatic AstrBot Forwarder Reuse
+
+If `~/.config/tg-scout/` does not exist yet and you already use `astrbot_plugin_telegram_forwarder` under `~/.astrbot/`, `tg-scout` automatically detects `~/.astrbot/data/config/astrbot_plugin_telegram_forwarder_config.json` and `~/.astrbot/data/plugin_data/astrbot_plugin_telegram_forwarder/user_session.session` in read-only mode.
+
+### Environment Overrides & State Directory
+
+| Variable | Resolution Priority / Default | Purpose |
+| --- | --- | --- |
+| `TG_SCOUT_CONFIG` | Env -> `~/.config/tg-scout/config.json` -> `~/.astrbot/...` | Config JSON (`api_id`, `api_hash`, optional `proxy_config` / `proxy`) |
+| `TG_SCOUT_SESSION` | Env -> `~/.config/tg-scout/user_session.session` -> `~/.astrbot/...` | Telethon SQLite `.session` opened with `?mode=ro` |
+| `TG_SCOUT_STATE_DIR` | Windows: `%LOCALAPPDATA%\tg-scout`<br>macOS/Linux: `~/.local/state/tg-scout` | Local state (`account.lock`, `cursors.json`, `rules.json`, `dialogs_cache.json`) |
+
+## Commands
+
+- `tg-scout status` — Verify config, redacted proxy mode, and session authorization.
+- `tg-scout folders [--include-empty] [--format json|md]` — List Telegram folders with allowed channel/group counts.
+- `tg-scout chats [--folder <name>] [--kind channel|group] [--query <text>] [--archived] [--format json|md]` — List allowed channels and groups (with `blocked_by_rule`).
+- `tg-scout topics <chat> [--limit 50] [--format json|md]` — List forum topics for a forum supergroup.
+- `tg-scout read <chat> [--since 24h] [--until <time>] [--search <kw>] [--topic <id>] [--cursor <name>] [--commit] [--limit 50] [--max-chars 24000] [--exclude-bots] [--min-views N] [--offset-id ID] [--drop-noise] [--ignore-rules] [--format json|md]` — Read messages from an allowed channel or group.
+- `tg-scout digest --folder <name> [--since 24h] [--per-chat 15] [--cursor <name>] [--commit] [--exclude-bots] [--min-views N] [--max-chars 30000] [--drop-noise] [--ignore-rules] [--no-dedup] [--format json|md]` — Digest messages across all allowed chats in a folder.
+- `tg-scout thread <chat> <message_id> [--limit 50] [--format json|md]` — Read discussion comments or replies for a message.
+- `tg-scout media <chat> <message_ids...> --out <dir> [--max-mb 25]` — Download selected media attachments safely.
+- `tg-scout cursors [list|reset <name> [--chat <chat>]]` — Inspect or reset named incremental cursors.
+- `tg-scout rules [show|add-stopword <word>|rm-stopword <word>|add-regex <name> <pattern>|rm-regex <name>|block-chat <ref>|unblock-chat <ref>|block-sender <ref>|unblock-sender <ref>|reset]` — Manage local noise-filtering and block rules (`rules.json`).
+
+## Agent Skill (`skill/SKILL.md`)
+
+The canonical agent skill lives inside this repository at `skill/SKILL.md` and is **not** installed globally by default. Use the opt-in sync helpers when you are ready to expose it to Claude Code (`~/.claude/skills/`), Codex (`~/.codex/skills/`), or Antigravity/Agents (`~/.agents/skills/`):
+
+**Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-skill.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File .\scripts\install-skill.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install-skill.ps1 -Uninstall
+```
+
+**macOS / Linux (Bash):**
+```bash
+bash ./scripts/install-skill.sh --dry-run
+bash ./scripts/install-skill.sh
+bash ./scripts/install-skill.sh --uninstall
+```
+
+## Privacy & Safety Guarantees
+
+1. **Read-Only Session**: Opens `.session` with `?mode=ro` into `MemorySession` (`receive_updates=False`, preloading cached `entities`) and executes zero Telegram write/send/join APIs.
+2. **Hard Privacy Gate**: Unconditionally blocks `private` DMs and `bot` chats across all commands.
+3. **Fail-Closed Deterministic Proxy**: Invalid `proxy_config` or `proxy` URL values raise an error rather than falling back to direct connections, and ambient `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` environment variables are ignored.
+4. **Concurrent Session Warning**: `account.lock` (`msvcrt` on Windows / `fcntl` on POSIX) serializes concurrent `tg-scout` invocations, **but cannot lock against another live process** (such as an active AstrBot instance) sharing the same `auth_key`. Simultaneous MTProto traffic on one `auth_key` can trigger `AuthKeyDuplicatedError` / `wrong session ID` (`SessionConflictError`). Stop the other client or use a dedicated `TG_SCOUT_SESSION` file.
+5. **No Secret Leakage**: `api_id`, `api_hash`, phone numbers, session keys, and proxy credentials are never printed or logged.
+
+## License
+
+[MIT](LICENSE)

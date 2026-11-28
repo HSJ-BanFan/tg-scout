@@ -1,0 +1,11 @@
+{
+  "api_id": 123456,
+  "api_hash": "your_api_hash_from_my_telegram_org",
+  "proxy_config": {
+    "protocol": "socks5",
+    "host": "",
+    "port": 0,
+    "username": "",
+    "password": ""
+  }
+}

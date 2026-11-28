@@ -1,0 +1,27 @@
+# Python / uv environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Telegram sessions, credentials, and local state
+*.session
+*.session-journal
+.env
+.env.*
+config.json
+rules.json
+cursors.json
+dialogs_cache.json
+account.lock
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.tmp
