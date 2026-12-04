@@ -640,9 +640,25 @@ def test_dedup_digest_chats_collapses_cross_channel_reposts() -> None:
     assert rep["also_in"][0]["username"] == "chan_a"
 
 
+@pytest.mark.parametrize(
+    "now",
+    [
+        datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc),
+        datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc),
+        datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc),
+    ],
+    ids=["fixture-date", "issue-date", "future-date"],
+)
+@pytest.mark.parametrize(
+    "message_age",
+    [timedelta(hours=2), timedelta(hours=24)],
+    ids=["recent", "24h-boundary"],
+)
 def test_read_album_cursor_commits_max_grouped_id_and_digest_skips_blocked(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    now: datetime,
+    message_age: timedelta,
 ) -> None:
     import asyncio
     from contextlib import asynccontextmanager
@@ -669,7 +685,7 @@ def test_read_album_cursor_commits_max_grouped_id_and_digest_skips_blocked(
         SimpleNamespace(
             id=501,
             grouped_id=777,
-            date=datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc),
+            date=now - message_age,
             raw_text="Lead caption",
             entities=[],
             media=SimpleNamespace(photo=SimpleNamespace(sizes=[])),
@@ -686,7 +702,7 @@ def test_read_album_cursor_commits_max_grouped_id_and_digest_skips_blocked(
         SimpleNamespace(
             id=502,
             grouped_id=777,
-            date=datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc),
+            date=now - message_age,
             raw_text="",
             entities=[],
             media=SimpleNamespace(photo=SimpleNamespace(sizes=[])),
@@ -730,6 +746,8 @@ def test_read_album_cursor_commits_max_grouped_id_and_digest_skips_blocked(
         yield FakeClient()
 
     monkeypatch.setattr(reader, "open_client", fake_open_client)
+    # Keep duration parsing real and use the same clock as the message fixture.
+    monkeypatch.setattr(reader, "parse_since", lambda value: parse_since(value, now=now))
 
     CursorStore(paths.cursors_path).set("bot", -1000000000401, 400, None)
     read_res = asyncio.run(reader.read_messages("@good_chan", cursor="bot", commit=True, paths=paths))
@@ -737,11 +755,35 @@ def test_read_album_cursor_commits_max_grouped_id_and_digest_skips_blocked(
     assert read_res["messages"][0]["grouped_msg_ids"] == [501, 502]
     assert CursorStore(paths.cursors_path).get("bot", -1000000000401)["last_message_id"] == 502
 
+    album_msgs.append(
+        SimpleNamespace(**{
+            **vars(album_msgs[0]),
+            "id": 500,
+            "grouped_id": None,
+            "date": now - timedelta(hours=24, seconds=1),
+            "raw_text": "Expired message",
+        })
+    )
     RulesStore(paths.rules_path).block_chat("@blocked_chan")
     digest_res = asyncio.run(reader.digest_folder("Tech", since="24h", paths=paths))
     assert digest_res["skipped_blocked_chats"] == 1
     assert digest_res["scanned_chats"] == 1
     assert digest_res["active_chats"] == 1
+    assert digest_res["total_messages"] == 1
+    assert digest_res["chats"][0]["chat"]["username"] == "good_chan"
+    assert digest_res["chats"][0]["messages"][0]["grouped_msg_ids"] == [501, 502]
     digest_unblocked = asyncio.run(reader.digest_folder("Tech", since="24h", ignore_rules=True, no_dedup=True, paths=paths))
     assert digest_unblocked["skipped_blocked_chats"] == 0
     assert digest_unblocked["scanned_chats"] == 2
+    assert digest_unblocked["active_chats"] == 2
+    assert digest_unblocked["total_messages"] == 2
+    assert all(chat["messages"][0]["grouped_msg_ids"] == [501, 502] for chat in digest_unblocked["chats"])
+
+    # Advancing only the controlled clock expires the entire album.
+    now += timedelta(days=1)
+    digest_expired = asyncio.run(reader.digest_folder("Tech", since="24h", paths=paths))
+    assert digest_expired["skipped_blocked_chats"] == 1
+    assert digest_expired["scanned_chats"] == 1
+    assert digest_expired["active_chats"] == 0
+    assert digest_expired["total_messages"] == 0
+    assert digest_expired["chats"] == []
