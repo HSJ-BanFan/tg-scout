@@ -211,6 +211,50 @@ def test_cli_cursors_list_and_reset(
     assert CursorStore(state_dir / "cursors.json").get("bot-a", -1001) is None
 
 
+def test_cli_cursors_commit_and_pending_reset(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(parents=True)
+    monkeypatch.setenv("TG_SCOUT_STATE_DIR", str(state_dir))
+
+    store = CursorStore(state_dir / "cursors.json")
+    store.set("radar", -1001, 100, "2026-12-10T09:00:00+08:00")
+    store.stage("radar", -1001, 150, "2026-12-11T08:00:00+08:00")
+    store.stage("radar", -1002, 200, "2026-12-11T08:30:00+08:00")
+
+    assert cli.main(["cursors", "list"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert listed["cursors"]["radar"]["-1001"]["last_message_id"] == 100
+    assert listed["pending"]["radar"]["-1001"]["last_message_id"] == 150
+    assert listed["pending"]["radar"]["-1002"]["last_message_id"] == 200
+
+    assert cli.main(["cursors", "list", "--format", "md"]) == 0
+    md_list = capsys.readouterr().out
+    assert "Pending" in md_list and "pending_id=150" in md_list
+
+    assert cli.main(["cursors", "commit", "radar", "--chat", "-1001"]) == 0
+    commit_one = json.loads(capsys.readouterr().out)
+    assert commit_one["action"] == "commit"
+    assert commit_one["committed"] == 1
+    assert CursorStore(state_dir / "cursors.json").get("radar", -1001)["last_message_id"] == 150
+    assert CursorStore(state_dir / "cursors.json").get("radar", -1002) is None
+
+    assert cli.main(["cursors", "reset", "radar", "--pending-only", "--format", "md"]) == 0
+    md_reset = capsys.readouterr().out
+    assert "pending" in md_reset.lower()
+    assert CursorStore(state_dir / "cursors.json").list_pending() == {}
+    assert CursorStore(state_dir / "cursors.json").get("radar", -1001)["last_message_id"] == 150
+
+    store.stage("radar", -1002, 210, "2026-12-11T08:45:00+08:00")
+    assert cli.main(["cursors", "commit", "radar", "--format", "md"]) == 0
+    md_commit = capsys.readouterr().out
+    assert "Committed `radar`: 1 chats updated" in md_commit
+    assert CursorStore(state_dir / "cursors.json").get("radar", -1002)["last_message_id"] == 210
+
+
 @pytest.mark.parametrize(
     ("exc", "expected_substr"),
     [

@@ -18,8 +18,9 @@ Strictly read-only CLI (`tg-scout`) for reading subscribed Telegram **channels**
 1. **Discover targets** with `folders` and `chats` (and `topics <chat>` for forum supergroups; `chats` marks muted feeds with `blocked_by_rule`).
 2. **Explore content** using `digest --folder "<name>" --since 24h --exclude-bots` or `read <chat> --since 24h` (prefer `--format md` for reading, `--format json` for structured pipelines).
    - Add `--drop-noise` to filter messages flagged with `noise_flags` (spam stopwords/regex, `blocked_sender`, `multi_bot_mention`, `empty_message`), or `--ignore-rules` to inspect raw unflagged output.
-   - For stateful bot runs, pass `--cursor <bot-name>` (e.g., `interest-radar`, `content-studio`, `superagent`) **without** `--commit` while drafting or verifying.
-   - Pass `--commit` only after your digest is saved or delivered; `--cursor` reads oldest-to-newest (`id > last_message_id`) and commits `max(grouped_msg_ids)` so albums and truncated runs stay gap-free.
+   - For stateful bot runs, pass `--cursor <bot-name>` (e.g., `interest-radar`, `content-studio`, `superagent`) **without** `--commit` while reading and drafting. Each non-search `read`/`digest` automatically stages monotonic pending watermarks (`max(grouped_msg_ids)`) locally without mutating committed cursors.
+   - Once synthesis/archiving finishes, commit all staged watermarks in one local command: `tg-scout cursors commit <bot-name>` (zero extra Telegram API calls, serialized local cursor writes, no custom commit scripts needed). You can still pass `--commit` inline for one-shot runs; committed IDs never move backward unless explicitly reset.
+   - All selected chats advance in one atomic committed-file replacement. Pending cleanup follows separately: if it fails, retry the same commit to clear stale pending entries without advancing IDs or rewriting timestamps again.
 3. **Inspect discussions** on standout posts with `thread <chat> <message_id>`.
 4. **Download media selectively** via `media <chat> <message_ids...> --out <dir>` only for posts whose images or files are actually needed (pass all `grouped_msg_ids` to fetch every attachment in a merged album).
 
@@ -56,7 +57,7 @@ tg-scout digest --folder <name> [--since 24h] [--per-chat 15] [--cursor <name>] 
 ```bash
 tg-scout thread <chat> <message_id> [--limit 50] [--max-chars 24000] [--max-message-chars 2000] [--format json|md]
 tg-scout media <chat> <message_ids...> --out <dir> [--max-mb 25] [--format json|md]
-tg-scout cursors [list|reset <name> [--chat <chat>]] [--format json|md]
+tg-scout cursors [list|commit <name> [--chat <chat>]|reset <name> [--chat <chat>] [--pending-only]] [--format json|md]
 tg-scout rules [show|add-stopword <word>|rm-stopword <word>|add-regex <name> <pattern>|rm-regex <name>|block-chat <ref>|unblock-chat <ref>|block-sender <ref>|unblock-sender <ref>|reset] [--format json|md]
 ```
 

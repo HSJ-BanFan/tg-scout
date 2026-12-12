@@ -10,7 +10,7 @@ Strictly **read-only** Python CLI (`tg-scout`) for AI agents and developers to i
 - **Album / Media-Group Merging (`grouped_id`)**: Multi-photo/document Telegram albums sharing a `grouped_id` merge into one logical item (`grouped_msg_ids`, `media_items`), and `--cursor --commit` advances past `max(grouped_msg_ids)`.
 - **Cross-Channel Digest Deduplication (`also_in`)**: `digest` strips trailing `@channel` / `t.me/...` signatures and folds exact or near-duplicate reposts (character trigram Jaccard similarity `>= 0.82`) onto the highest-engagement source (`--no-dedup` disables).
 - **Non-Destructive Noise Flagging & Rules (`noise_flags`, `--drop-noise`)**: Normalizes text (NFKC + zero-width + separator/CJK-space de-obfuscation) to flag `multi_bot_mention`, `empty_message`, `blocked_sender`, `stopword:<word>`, or `regex:<name>` without hiding messages unless `--drop-noise` is passed.
-- **Named Incremental Cursors**: Per-agent cursors (`--cursor <name>`) read oldest-to-newest (`reverse=True`) and never mutate state unless `--commit` is passed.
+- **Named Incremental Cursors with Atomic Staged Commit**: Per-agent cursors (`--cursor <name>`) read oldest-to-newest (`reverse=True`), automatically stage monotonic pending watermarks (`cursors_pending.json`) without mutating committed cursors, and promote all staged chats atomically via `tg-scout cursors commit <name>` (zero extra Telegram requests) or inline via `--commit`.
 - **Context-Budget Guardrails**: Enforces `--limit`, `--max-message-chars`, and `--max-chars` serialization caps with `next_offset_id` / `next_min_id` pagination.
 
 ## Installation (Windows / macOS / Linux)
@@ -47,7 +47,7 @@ If `~/.config/tg-scout/` does not exist yet and you already use `astrbot_plugin_
 | --- | --- | --- |
 | `TG_SCOUT_CONFIG` | Env -> `~/.config/tg-scout/config.json` -> `~/.astrbot/...` | Config JSON (`api_id`, `api_hash`, optional `proxy_config` / `proxy`) |
 | `TG_SCOUT_SESSION` | Env -> `~/.config/tg-scout/user_session.session` -> `~/.astrbot/...` | Telethon SQLite `.session` opened with `?mode=ro` |
-| `TG_SCOUT_STATE_DIR` | Windows: `%LOCALAPPDATA%\tg-scout`<br>macOS/Linux: `~/.local/state/tg-scout` | Local state (`account.lock`, `cursors.json`, `rules.json`, `dialogs_cache.json`) |
+| `TG_SCOUT_STATE_DIR` | Windows: `%LOCALAPPDATA%\tg-scout`<br>macOS/Linux: `~/.local/state/tg-scout` | Local state (`account.lock`, `cursors.json`, `cursors_pending.json`, `rules.json`, `dialogs_cache.json`) |
 
 ## Commands
 
@@ -59,8 +59,12 @@ If `~/.config/tg-scout/` does not exist yet and you already use `astrbot_plugin_
 - `tg-scout digest --folder <name> [--since 24h] [--per-chat 15] [--cursor <name>] [--commit] [--exclude-bots] [--min-views N] [--max-chars 30000] [--drop-noise] [--ignore-rules] [--no-dedup] [--format json|md]` — Digest messages across all allowed chats in a folder.
 - `tg-scout thread <chat> <message_id> [--limit 50] [--format json|md]` — Read discussion comments or replies for a message.
 - `tg-scout media <chat> <message_ids...> --out <dir> [--max-mb 25]` — Download selected media attachments safely.
-- `tg-scout cursors [list|reset <name> [--chat <chat>]]` — Inspect or reset named incremental cursors.
+- `tg-scout cursors [list|commit <name> [--chat <chat>]|reset <name> [--chat <chat>] [--pending-only]]` — Inspect, atomically commit staged pending watermarks, or reset named incremental cursors.
 - `tg-scout rules [show|add-stopword <word>|rm-stopword <word>|add-regex <name> <pattern>|rm-regex <name>|block-chat <ref>|unblock-chat <ref>|block-sender <ref>|unblock-sender <ref>|reset]` — Manage local noise-filtering and block rules (`rules.json`).
+
+Non-search reads with `--cursor` start oldest-first, including the first page of a new cursor. Searches do not stage pending watermarks. Inline `--commit` and staged commits preserve newer committed IDs; use `cursors reset` when you intentionally want to start over.
+
+Cursor mutations share a local `cursors.json.lock`. `cursors commit` advances all selected chats in one atomic replacement of `cursors.json`, then separately clears their pending entries. If that cleanup fails, the command reports an error even though committed IDs have advanced; retry the same commit safely to clear stale pending entries without rewriting committed IDs or timestamps. This is not a transaction across both files or a guarantee against power loss.
 
 ## Agent Skill (`skill/SKILL.md`)
 
