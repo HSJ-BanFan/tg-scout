@@ -858,7 +858,10 @@ def _format_markdown(payload: dict[str, Any]) -> str:
         if payload.get("thread_status"):
             meta.append(f"status={payload['thread_status']}")
         if payload.get("cursor"):
-            meta.append(f"cursor={payload['cursor']} (committed={bool(payload.get('committed'))})")
+            state = f"committed={bool(payload.get('committed'))}"
+            if payload.get("staged"):
+                state += ", staged=True"
+            meta.append(f"cursor={payload['cursor']} ({state})")
         lines.append(f"- {' | '.join(meta)}")
         lines.append("")
         if payload.get("root_message"):
@@ -884,7 +887,10 @@ def _format_markdown(payload: dict[str, Any]) -> str:
         if payload.get("skipped_blocked_chats"):
             meta.append(f"skipped_blocked={payload['skipped_blocked_chats']}")
         if payload.get("cursor"):
-            meta.append(f"cursor={payload['cursor']} (committed={bool(payload.get('committed'))})")
+            state = f"committed={bool(payload.get('committed'))}"
+            if payload.get("staged"):
+                state += ", staged=True"
+            meta.append(f"cursor={payload['cursor']} ({state})")
         lines.append(f"- {' | '.join(meta)}")
         lines.append("")
         for chat_entry in payload.get("chats", []):
@@ -911,11 +917,22 @@ def _format_markdown(payload: dict[str, Any]) -> str:
 
     if kind == "cursors":
         lines.append("# Cursors")
+        if payload.get("action") == "commit":
+            lines.append(
+                f"- Committed `{payload.get('cursor')}`: {payload.get('committed', 0)} chats updated"
+            )
+            for chat_id, info in (payload.get("entries") or {}).items():
+                lines.append(
+                    f"  - `{chat_id}`: last_id={info.get('last_message_id')} date={info.get('last_message_date')}"
+                )
+            return "\n".join(lines).strip()
         if "deleted" in payload:
-            lines.append(f"- Reset `{payload.get('cursor')}`: {payload.get('deleted')} entries removed")
+            scope = "pending " if payload.get("pending_only") else ""
+            lines.append(f"- Reset {scope}`{payload.get('cursor')}`: {payload.get('deleted')} entries removed")
             return "\n".join(lines).strip()
         cursors = payload.get("cursors") or {}
-        if not cursors:
+        pending = payload.get("pending") or {}
+        if not cursors and not pending:
             lines.append("_No cursors recorded._")
             return "\n".join(lines).strip()
         for name, chats in cursors.items():
@@ -924,6 +941,13 @@ def _format_markdown(payload: dict[str, Any]) -> str:
                 lines.append(
                     f"- `{chat_id}`: last_id={info.get('last_message_id')} date={info.get('last_message_date')} updated={info.get('updated_at')}"
                 )
+        if pending:
+            lines.append("## Pending (staged, uncommitted)")
+            for name, chats in pending.items():
+                for chat_id, info in chats.items():
+                    lines.append(
+                        f"- `{name}` / `{chat_id}`: pending_id={info.get('last_message_id')} date={info.get('last_message_date')} staged={info.get('staged_at')}"
+                    )
         return "\n".join(lines).strip()
 
     if kind == "rules":

@@ -787,3 +787,164 @@ def test_read_album_cursor_commits_max_grouped_id_and_digest_skips_blocked(
     assert digest_expired["active_chats"] == 0
     assert digest_expired["total_messages"] == 0
     assert digest_expired["chats"] == []
+
+
+def test_cursor_store_stage_monotonic_commit_and_discard(tmp_path: Path) -> None:
+    store = CursorStore(tmp_path / "cursors.json")
+    store.set("radar", -1001, 100, "2026-12-10T09:00:00+08:00")
+
+    # Staging an older/equal ID than committed is ignored.
+    assert store.stage("radar", -1001, 100, "2026-12-10T09:00:00+08:00") is None
+    assert store.stage("radar", -1001, 90, "2026-12-10T08:00:00+08:00") is None
+    assert store.list_pending() == {}
+
+    # Staging advances monotonically across paginated reads without mutating committed cursors.
+    p1 = store.stage("radar", -1001, 150, "2026-12-11T08:00:00+08:00")
+    assert p1 is not None and p1["last_message_id"] == 150
+    p2 = store.stage("radar", -1001, 200, "2026-12-11T08:50:00+08:00")
+    assert p2 is not None and p2["last_message_id"] == 200
+    # Lower ID does not overwrite higher pending watermark.
+    p_low = store.stage("radar", -1001, 175, "2026-12-11T08:20:00+08:00")
+    assert p_low is not None and p_low["last_message_id"] == 200
+    # Brand-new chat without prior committed cursor can also be staged.
+    store.stage("radar", -1002, 55, "2026-12-11T08:55:00+08:00")
+    assert store.get("radar", -1001)["last_message_id"] == 100
+    assert store.get("radar", -1002) is None
+
+    # Commit single chat first, then remaining chats.
+    one = store.commit_pending("radar", chat_id=-1002)
+    assert list(one.keys()) == ["-1002"]
+    assert store.get("radar", -1002)["last_message_id"] == 55
+    assert store.get_pending("radar", -1002) is None
+    assert store.get_pending("radar", -1001)["last_message_id"] == 200
+
+    rest = store.commit_pending("radar")
+    assert list(rest.keys()) == ["-1001"]
+    assert store.get("radar", -1001)["last_message_id"] == 200
+    assert store.list_pending() == {}
+
+    # Idempotent commit when nothing is pending.
+    assert store.commit_pending("radar") == {}
+
+    # Reset with pending_only discards pending without touching committed cursors.
+    store.stage("radar", -1001, 250, "2026-12-11T10:00:00+08:00")
+    assert store.reset("radar", pending_only=True) == 1
+    assert store.list_pending() == {}
+    assert store.get("radar", -1001)["last_message_id"] == 200
+
+
+def test_read_and_digest_stage_pending_until_cursors_commit(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import asyncio
+    from contextlib import asynccontextmanager
+    from telethon.tl import types
+    from telethon.tl.types import Channel
+    from tg_scout import reader
+    from tg_scout.config import AppPaths
+
+    now = datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc)
+    paths = AppPaths(
+        config_path=tmp_path / "cfg.json",
+        session_path=tmp_path / "sess.session",
+        state_dir=tmp_path / "state",
+        lock_path=tmp_path / "state" / "account.lock",
+        cursors_path=tmp_path / "state" / "cursors.json",
+        rules_path=tmp_path / "state" / "rules.json",
+    )
+    chan1 = Channel(id=601, title="ChanOne", photo=None, date=None, broadcast=True, megagroup=False, username="chan_one")
+    chan2 = Channel(id=602, title="ChanTwo", photo=None, date=None, broadcast=True, megagroup=False, username="chan_two")
+    dlg1 = SimpleNamespace(id=-1000000000601, title="ChanOne", entity=chan1, input_entity=chan1, archived=False, unread_count=0, pinned=False)
+    dlg2 = SimpleNamespace(id=-1000000000602, title="ChanTwo", entity=chan2, input_entity=chan2, archived=False, unread_count=0, pinned=False)
+
+    def _mk_msg(mid: int, text: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=mid,
+            grouped_id=None,
+            date=now - timedelta(hours=1),
+            raw_text=text,
+            entities=[],
+            media=None,
+            file=None,
+            sender=None,
+            views=10,
+            forwards=0,
+            replies=None,
+            reactions=None,
+            reply_to=None,
+            fwd_from=None,
+            action=None,
+        )
+
+    msgs_by_chan = {
+        601: [_mk_msg(11, "one-11"), _mk_msg(12, "one-12")],
+        602: [_mk_msg(21, "two-21")],
+    }
+
+    class FakeClient:
+        async def __call__(self, req):
+            return SimpleNamespace(
+                filters=[
+                    types.DialogFilter(
+                        id=2,
+                        title=types.TextWithEntities(text="Tech", entities=[]),
+                        pinned_peers=[],
+                        include_peers=[],
+                        exclude_peers=[],
+                        broadcasts=True,
+                    )
+                ]
+            )
+
+        async def iter_dialogs(self, limit=None):
+            yield dlg1
+            yield dlg2
+
+        async def iter_messages(self, entity, **kwargs):
+            min_id = kwargs.get("min_id") or 0
+            seq = msgs_by_chan[entity.id]
+            ordered = seq if kwargs.get("reverse") else list(reversed(seq))
+            for m in ordered:
+                if m.id > min_id:
+                    yield m
+
+    @asynccontextmanager
+    async def fake_open_client(_paths=None):
+        yield FakeClient()
+
+    monkeypatch.setattr(reader, "open_client", fake_open_client)
+    monkeypatch.setattr(reader, "parse_since", lambda value: parse_since(value, now=now))
+
+    store = CursorStore(paths.cursors_path)
+    store.set("radar", -1000000000601, 10, None)
+
+    # Paginated dry reads stage monotonically without advancing committed cursor.
+    p1 = asyncio.run(reader.read_messages("@chan_one", cursor="radar", limit=1, commit=False, paths=paths))
+    assert p1["committed"] is False
+    assert p1["staged"] is True
+    assert store.get("radar", -1000000000601)["last_message_id"] == 10
+    assert store.get_pending("radar", -1000000000601)["last_message_id"] == 11
+
+    p2 = asyncio.run(
+        reader.read_messages("@chan_one", cursor="radar", min_id=p1["next_min_id"], limit=5, commit=False, paths=paths)
+    )
+    assert p2["staged"] is True
+    assert store.get_pending("radar", -1000000000601)["last_message_id"] == 12
+
+    # Digest without --commit stages every active chat.
+    d_res = asyncio.run(reader.digest_folder("Tech", since="24h", cursor="radar", commit=False, paths=paths))
+    assert d_res["committed"] is False
+    assert d_res["staged"] is True
+    assert store.get_pending("radar", -1000000000602)["last_message_id"] == 21
+
+    # Search queries with --cursor and commit=False do not stage partial results.
+    s_res = asyncio.run(reader.read_messages("@chan_one", cursor="radar", search="one", commit=False, paths=paths))
+    assert s_res["staged"] is False
+
+    # Single atomic commit promotes both chats without touching Telegram again.
+    committed = store.commit_pending("radar")
+    assert set(committed.keys()) == {"-1000000000601", "-1000000000602"}
+    assert store.get("radar", -1000000000601)["last_message_id"] == 12
+    assert store.get("radar", -1000000000602)["last_message_id"] == 21
+    assert store.list_pending() == {}

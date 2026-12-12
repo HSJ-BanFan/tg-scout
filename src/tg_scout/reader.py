@@ -829,8 +829,7 @@ async def read_messages(
         effective_min_id = min_id
         if store is not None and effective_min_id is None:
             cursor_entry = store.get(cursor, chat_id)
-            if cursor_entry is not None:
-                effective_min_id = int(cursor_entry["last_message_id"])
+            effective_min_id = int(cursor_entry["last_message_id"]) if cursor_entry is not None else 0
 
         items, hit_limit, used_reverse = await _scan_chat_messages(
             client,
@@ -877,9 +876,13 @@ async def read_messages(
                 break
 
     committed = False
-    if store is not None and commit and highest_id is not None:
-        store.set(cursor, chat_id, highest_id, highest_date)
-        committed = True
+    staged = False
+    if store is not None and highest_id is not None:
+        if commit:
+            store.set(cursor, chat_id, highest_id, highest_date)
+            committed = True
+        elif search is None:
+            staged = store.stage(cursor, chat_id, highest_id, highest_date) is not None
 
     return {
         "kind": "read",
@@ -892,6 +895,7 @@ async def read_messages(
         "next_min_id": next_min_id,
         "cursor": cursor,
         "committed": committed,
+        "staged": staged,
         "messages": kept,
     }
 
@@ -1123,6 +1127,7 @@ async def digest_folder(
     total_messages = 0
     global_truncated = False
     used_chars = 256
+    staged_any = False
 
     for chat_idx, entry in enumerate(raw_chat_blocks):
         chat_meta = entry["chat"]
@@ -1166,8 +1171,11 @@ async def digest_folder(
         total_messages += len(kept_msgs)
         used_chars += serialized_len(chat_payload) + 1
 
-        if store is not None and commit and highest_id is not None:
-            store.set(cursor, chat_meta["id"], highest_id, highest_date)
+        if store is not None and highest_id is not None:
+            if commit:
+                store.set(cursor, chat_meta["id"], highest_id, highest_date)
+            elif store.stage(cursor, chat_meta["id"], highest_id, highest_date) is not None:
+                staged_any = True
 
         if budget_cut:
             if chat_idx + 1 < len(raw_chat_blocks):
@@ -1186,6 +1194,7 @@ async def digest_folder(
         "truncated": global_truncated,
         "cursor": cursor,
         "committed": bool(store is not None and commit and total_messages > 0),
+        "staged": bool(store is not None and not commit and staged_any),
         "chats": kept_chats,
     }
 

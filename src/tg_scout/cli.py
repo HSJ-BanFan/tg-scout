@@ -116,15 +116,28 @@ def _build_parser() -> argparse.ArgumentParser:
     p_media.add_argument("--format", choices=["json", "md"], default="json")
 
     # cursors
-    p_cursors = sub.add_parser("cursors", help="Inspect or reset named incremental cursors.")
+    p_cursors = sub.add_parser("cursors", help="Inspect, commit, or reset named incremental cursors.")
     cursors_sub = p_cursors.add_subparsers(dest="cursors_action", required=False)
 
-    p_cur_list = cursors_sub.add_parser("list", help="List all stored cursors.")
+    p_cur_list = cursors_sub.add_parser("list", help="List all stored and staged pending cursors.")
     p_cur_list.add_argument("--format", choices=["json", "md"], default="json")
+
+    p_cur_commit = cursors_sub.add_parser(
+        "commit",
+        help="Atomically commit staged pending watermarks for a cursor.",
+    )
+    p_cur_commit.add_argument("name", help="Cursor name to commit.")
+    p_cur_commit.add_argument("--chat", default=None, help="Optional chat ID to commit within the cursor.")
+    p_cur_commit.add_argument("--format", choices=["json", "md"], default="json")
 
     p_cur_reset = cursors_sub.add_parser("reset", help="Reset a cursor (all chats or one chat).")
     p_cur_reset.add_argument("name", help="Cursor name to reset.")
     p_cur_reset.add_argument("--chat", default=None, help="Optional chat ID to reset within the cursor.")
+    p_cur_reset.add_argument(
+        "--pending-only",
+        action="store_true",
+        help="Discard only staged pending watermarks without modifying committed cursors.",
+    )
     p_cur_reset.add_argument("--format", choices=["json", "md"], default="json")
 
     p_cursors.add_argument("--format", choices=["json", "md"], default="json")
@@ -182,14 +195,39 @@ def _handle_cursors(args: argparse.Namespace) -> dict[str, Any]:
     store = CursorStore(paths.cursors_path)
     action = args.cursors_action or "list"
     if action == "list":
-        return {"kind": "cursors", "cursors": store.list_all()}
+        return {"kind": "cursors", "cursors": store.list_all(), "pending": store.list_pending()}
+    if action == "commit":
+        entries = store.commit_pending(args.name, chat_id=args.chat)
+        return {
+            "kind": "cursors",
+            "action": "commit",
+            "cursor": args.name,
+            "chat_id": args.chat,
+            "committed": len(entries),
+            "entries": entries,
+        }
     if action == "reset":
+        pending_only = bool(getattr(args, "pending_only", False))
+        if pending_only:
+            pending_deleted = store.discard_pending(args.name, chat_id=args.chat)
+            return {
+                "kind": "cursors",
+                "action": "reset",
+                "cursor": args.name,
+                "chat_id": args.chat,
+                "pending_only": True,
+                "deleted": pending_deleted,
+                "pending_deleted": pending_deleted,
+            }
+        pending_deleted = store.discard_pending(args.name, chat_id=args.chat)
         deleted = store.reset(args.name, chat_id=args.chat)
         return {
             "kind": "cursors",
+            "action": "reset",
             "cursor": args.name,
             "chat_id": args.chat,
             "deleted": deleted,
+            "pending_deleted": pending_deleted,
         }
     raise ValueError(f"Unsupported cursors action: {action!r}")
 
