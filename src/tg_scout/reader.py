@@ -1087,8 +1087,7 @@ async def digest_folder(
             effective_min_id = None
             if store is not None:
                 entry = store.get(cursor, chat_id)
-                if entry is not None:
-                    effective_min_id = int(entry["last_message_id"])
+                effective_min_id = int(entry["last_message_id"]) if entry is not None else 0
 
             items, hit_limit, _ = await _scan_chat_messages(
                 client,
