@@ -120,7 +120,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cursors_sub = p_cursors.add_subparsers(dest="cursors_action", required=False)
 
     p_cur_list = cursors_sub.add_parser("list", help="List all stored and staged pending cursors.")
-    p_cur_list.add_argument("--format", choices=["json", "md"], default="json")
+    p_cur_list.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_cur_commit = cursors_sub.add_parser(
         "commit",
@@ -128,7 +128,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_cur_commit.add_argument("name", help="Cursor name to commit.")
     p_cur_commit.add_argument("--chat", default=None, help="Optional chat ID to commit within the cursor.")
-    p_cur_commit.add_argument("--format", choices=["json", "md"], default="json")
+    p_cur_commit.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_cur_reset = cursors_sub.add_parser("reset", help="Reset a cursor (all chats or one chat).")
     p_cur_reset.add_argument("name", help="Cursor name to reset.")
@@ -138,7 +138,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Discard only staged pending watermarks without modifying committed cursors.",
     )
-    p_cur_reset.add_argument("--format", choices=["json", "md"], default="json")
+    p_cur_reset.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_cursors.add_argument("--format", choices=["json", "md"], default="json")
 
@@ -147,43 +147,43 @@ def _build_parser() -> argparse.ArgumentParser:
     rules_sub = p_rules.add_subparsers(dest="rules_action", required=False)
 
     p_rules_show = rules_sub.add_parser("show", help="Show current rules.")
-    p_rules_show.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_show.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_add_sw = rules_sub.add_parser("add-stopword", help="Add a spam stopword.")
     p_rules_add_sw.add_argument("word", help="Stopword text.")
-    p_rules_add_sw.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_add_sw.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_rm_sw = rules_sub.add_parser("rm-stopword", help="Remove a spam stopword.")
     p_rules_rm_sw.add_argument("word", help="Stopword text.")
-    p_rules_rm_sw.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_rm_sw.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_add_re = rules_sub.add_parser("add-regex", help="Add a named regex rule.")
     p_rules_add_re.add_argument("name", help="Rule name.")
     p_rules_add_re.add_argument("pattern", help="Regular expression pattern.")
-    p_rules_add_re.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_add_re.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_rm_re = rules_sub.add_parser("rm-regex", help="Remove a named regex rule.")
     p_rules_rm_re.add_argument("name", help="Rule name.")
-    p_rules_rm_re.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_rm_re.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_block_chat = rules_sub.add_parser("block-chat", help="Block a chat from digest scans.")
     p_rules_block_chat.add_argument("ref", help="Chat ID, @username, or title.")
-    p_rules_block_chat.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_block_chat.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_unblock_chat = rules_sub.add_parser("unblock-chat", help="Unblock a chat.")
     p_rules_unblock_chat.add_argument("ref", help="Chat ID, @username, or title.")
-    p_rules_unblock_chat.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_unblock_chat.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_block_sender = rules_sub.add_parser("block-sender", help="Flag/block a sender.")
     p_rules_block_sender.add_argument("ref", help="Sender @username or display name.")
-    p_rules_block_sender.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_block_sender.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_unblock_sender = rules_sub.add_parser("unblock-sender", help="Unblock a sender.")
     p_rules_unblock_sender.add_argument("ref", help="Sender @username or display name.")
-    p_rules_unblock_sender.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_unblock_sender.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules_reset = rules_sub.add_parser("reset", help="Reset all rules to defaults.")
-    p_rules_reset.add_argument("--format", choices=["json", "md"], default="json")
+    p_rules_reset.add_argument("--format", choices=["json", "md"], default=argparse.SUPPRESS)
 
     p_rules.add_argument("--format", choices=["json", "md"], default="json")
 
