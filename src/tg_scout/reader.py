@@ -1118,6 +1118,19 @@ async def digest_folder(
                 }
             )
 
+    # Remember each scanned message's highest album id and date before dedup can
+    # drop duplicate blocks, so collapsed messages still advance their source chat.
+    scanned_marks: dict[tuple[int, int], tuple[int, Any]] = {}
+    scanned_chat_ids: list[int] = []
+    for block in raw_chat_blocks:
+        block_chat_id = int(block["chat"]["id"])
+        scanned_chat_ids.append(block_chat_id)
+        for msg in block["messages"]:
+            scanned_marks[(block_chat_id, int(msg["id"]))] = (
+                max(_all_msg_ids([msg])),
+                msg.get("date"),
+            )
+
     dedup_collapsed = 0
     if not no_dedup and raw_chat_blocks:
         raw_chat_blocks, dedup_collapsed = dedup_digest_chats(raw_chat_blocks)
@@ -1127,6 +1140,15 @@ async def digest_folder(
     global_truncated = False
     used_chars = 256
     staged_any = False
+    delivered_marks: dict[int, tuple[int, Any]] = {}
+
+    def _mark_delivered(chat_id: int, msg_id: int) -> None:
+        mark = scanned_marks.get((chat_id, msg_id))
+        if mark is None:
+            return
+        current = delivered_marks.get(chat_id)
+        if current is None or mark[0] > current[0]:
+            delivered_marks[chat_id] = mark
 
     for chat_idx, entry in enumerate(raw_chat_blocks):
         chat_meta = entry["chat"]
@@ -1150,13 +1172,19 @@ async def digest_folder(
         all_ids = _all_msg_ids(kept_msgs)
         highest_id = max(all_ids, default=None)
         oldest_id = min(all_ids, default=None)
-        highest_date = None
-        if highest_id is not None:
-            for m in kept_msgs:
-                gids = [int(g) for g in (m.get("grouped_msg_ids") or [m["id"]])]
-                if highest_id in gids:
-                    highest_date = m.get("date")
-                    break
+
+        delivered_chat_id = int(chat_meta["id"])
+        for m in kept_msgs:
+            _mark_delivered(delivered_chat_id, int(m["id"]))
+            for ref in m.get("also_in") or ():
+                ref_chat_id = ref.get("chat_id")
+                ref_msg_id = ref.get("id")
+                if ref_chat_id is None or ref_msg_id is None:
+                    continue
+                try:
+                    _mark_delivered(int(ref_chat_id), int(ref_msg_id))
+                except (TypeError, ValueError):
+                    continue
 
         chat_payload = {
             "chat": chat_meta,
@@ -1170,16 +1198,21 @@ async def digest_folder(
         total_messages += len(kept_msgs)
         used_chars += serialized_len(chat_payload) + 1
 
-        if store is not None and highest_id is not None:
-            if commit:
-                store.set(cursor, chat_meta["id"], highest_id, highest_date)
-            elif store.stage(cursor, chat_meta["id"], highest_id, highest_date) is not None:
-                staged_any = True
-
         if budget_cut:
             if chat_idx + 1 < len(raw_chat_blocks):
                 global_truncated = True
             break
+
+    if store is not None:
+        for scan_chat_id in scanned_chat_ids:
+            mark = delivered_marks.get(scan_chat_id)
+            if mark is None:
+                continue
+            mark_id, mark_date = mark
+            if commit:
+                store.set(cursor, scan_chat_id, mark_id, mark_date)
+            elif store.stage(cursor, scan_chat_id, mark_id, mark_date) is not None:
+                staged_any = True
 
     return {
         "kind": "digest",

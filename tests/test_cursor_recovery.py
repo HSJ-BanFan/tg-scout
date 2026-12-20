@@ -342,3 +342,117 @@ def test_digest_without_cursor_keeps_newest_first_and_never_stages(digest_cursor
     assert store.list_all() == {}
     assert store.list_pending() == {}
     assert all(call["reverse"] is False and call.get("min_id") is None for call in calls)
+
+
+@pytest.mark.parametrize("inline_commit", [False, True], ids=["staged-commit", "inline-commit"])
+def test_digest_cursor_advances_for_deduped_messages_and_albums(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inline_commit: bool
+) -> None:
+    now = datetime(2026, 12, 11, 9, tzinfo=timezone.utc)
+    paths = AppPaths(
+        config_path=tmp_path / "missing-config.json",
+        session_path=tmp_path / "missing.session",
+        state_dir=tmp_path,
+        lock_path=tmp_path / "account.lock",
+        cursors_path=tmp_path / "cursors.json",
+    )
+    chan_low = Channel(id=1, title="LowViews", photo=None, date=None, broadcast=True, megagroup=False)
+    chan_dropped = Channel(id=3, title="DroppedOnly", photo=None, date=None, broadcast=True, megagroup=False)
+    chan_high = Channel(id=2, title="HighViews", photo=None, date=None, broadcast=True, megagroup=False)
+
+    def _chat(chat_id: int, entity_id: int, title: str, entity: Channel) -> dict:
+        return {
+            "id": chat_id,
+            "entity_id": entity_id,
+            "title": title,
+            "username": None,
+            "kind": "channel",
+            "entity": entity,
+            "is_forum": False,
+            "archived": False,
+            "unread_count": 0,
+        }
+
+    chat_low = _chat(-1001, 1, "LowViews", chan_low)
+    chat_dropped = _chat(-1003, 3, "DroppedOnly", chan_dropped)
+    chat_high = _chat(-1002, 2, "HighViews", chan_high)
+    duplicate_text = (
+        "OpenAI and Anthropic are tightening model weights distillation controls across enterprise cloud APIs "
+        "while developers test new open benchmark suites."
+    )
+    messages = {
+        -1001: [
+            SimpleNamespace(id=10, grouped_id=None, raw_text="Unique weather update", date=now - timedelta(hours=2), views=10),
+            SimpleNamespace(id=11, grouped_id=777, raw_text=duplicate_text, date=now - timedelta(hours=2), views=10),
+            SimpleNamespace(id=12, grouped_id=777, raw_text="", date=now - timedelta(hours=2), views=10),
+        ],
+        -1003: [
+            SimpleNamespace(id=31, grouped_id=None, raw_text=duplicate_text, date=now - timedelta(hours=2), views=5),
+        ],
+        -1002: [
+            SimpleNamespace(id=21, grouped_id=None, raw_text=duplicate_text, date=now - timedelta(hours=2), views=500),
+        ],
+    }
+    entity_chat_ids = {1: -1001, 3: -1003, 2: -1002}
+
+    class FakeClient:
+        async def iter_messages(self, entity, **kwargs):
+            seq = messages[entity_chat_ids[entity.id]]
+            min_id = kwargs.get("min_id") or 0
+            ordered = seq if kwargs.get("reverse") else list(reversed(seq))
+            for message in ordered:
+                if message.id > min_id:
+                    yield message
+
+    @asynccontextmanager
+    async def fake_client(_paths):
+        yield FakeClient()
+
+    async def fake_collect(*args, **kwargs):
+        return (
+            [chat_low, chat_dropped, chat_high],
+            [{"id": 1, "title": "Tech", "chat_ids": [-1001, -1003, -1002]}],
+            {},
+        )
+
+    monkeypatch.setattr(reader, "open_client", fake_client)
+    monkeypatch.setattr(reader, "_collect_dialogs_and_folders", fake_collect)
+    monkeypatch.setattr(reader, "parse_since", lambda value: parse_since(value, now=now))
+    monkeypatch.setattr(reader, "_DIGEST_SLEEP_SECONDS", 0.0)
+
+    store = CursorStore(paths.cursors_path)
+    first = asyncio.run(
+        reader.digest_folder("Tech", since="24h", cursor="radar", commit=inline_commit, paths=paths)
+    )
+    assert first["dedup_collapsed"] == 2
+    assert first["active_chats"] == 2
+    rep = next(chat for chat in first["chats"] if chat["chat"]["id"] == -1002)
+    assert rep["messages"][0]["also_in"][0]["chat_id"] in {-1001, -1003}
+    assert {entry["chat_id"] for entry in rep["messages"][0]["also_in"]} == {-1001, -1003}
+    if inline_commit:
+        assert first["committed"] is True
+        assert first["staged"] is False
+    else:
+        assert first["committed"] is False
+        assert first["staged"] is True
+        pending = store.list_pending()
+        assert pending["radar"]["-1001"]["last_message_id"] == 12  # album max id, not "kept" id 10
+        assert pending["radar"]["-1003"]["last_message_id"] == 31  # fully collapsed chat still advances
+        assert pending["radar"]["-1002"]["last_message_id"] == 21
+        assert set(store.commit_pending("radar")) == {"-1001", "-1003", "-1002"}
+        assert store.list_pending() == {}
+    assert store.get("radar", -1001)["last_message_id"] == 12
+    assert store.get("radar", -1003)["last_message_id"] == 31
+    assert store.get("radar", -1002)["last_message_id"] == 21
+
+    replay = asyncio.run(
+        reader.digest_folder("Tech", since="24h", cursor="radar", commit=True, paths=paths)
+    )
+    assert replay["active_chats"] == 0
+    assert replay["total_messages"] == 0
+    assert replay["chats"] == []
+    assert replay["staged"] is False
+    assert store.get("radar", -1001)["last_message_id"] == 12
+    assert store.get("radar", -1003)["last_message_id"] == 31
+    assert store.get("radar", -1002)["last_message_id"] == 21
+    assert store.list_pending() == {}
