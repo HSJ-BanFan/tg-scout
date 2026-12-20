@@ -24,6 +24,45 @@ def _write_json(path: Path, data: dict) -> Path:
     return path
 
 
+@pytest.mark.parametrize("field, value", [
+    ("api_id", 123.9), ("port", 8080.9),
+    ("api_id", 0.9), ("port", 0.9),
+    ("api_id", -1.9), ("port", -1.9),
+    ("api_id", True), ("port", True),
+    ("api_id", False), ("port", False),
+])
+def test_load_config_rejects_non_integer_fields(tmp_path: Path, field: str, value: object) -> None:
+    payload = {"api_id": 123, "api_hash": "synthetic"}
+    if field == "api_id":
+        payload[field] = value
+    else:
+        payload["proxy_config"] = {"protocol": "http", "host": "127.0.0.1", "port": value}
+    path = _write_json(tmp_path / "config.json", payload)
+
+    with pytest.raises(ValueError, match=f"(?i){field}") as exc:
+        load_config(path)
+    assert "integer" in str(exc.value)
+
+
+@pytest.mark.parametrize("api_id", [123, "123", 123.0])
+@pytest.mark.parametrize("port", [8080, "8080", 8080.0])
+def test_load_config_preserves_integer_fields(tmp_path: Path, api_id: object, port: object) -> None:
+    path = _write_json(
+        tmp_path / "config.json",
+        {
+            "api_id": api_id,
+            "api_hash": "synthetic",
+            "proxy_config": {"protocol": "http", "host": "127.0.0.1", "port": port},
+        },
+    )
+
+    loaded = load_config(path)
+    assert loaded.api_id == 123
+    assert type(loaded.api_id) is int
+    assert loaded.proxy == (socks.HTTP, "127.0.0.1", 8080)
+    assert type(loaded.proxy[2]) is int
+
+
 def _create_telethon_session_db(
     db_path: Path,
     *,
