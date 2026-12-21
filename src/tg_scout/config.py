@@ -140,7 +140,9 @@ def _parse_proxy_config(proxy_config: object) -> tuple[tuple[Any, ...] | None, s
     password = str(proxy_config.get("password") or "") or None
 
     raw_port = proxy_config.get("port")
-    if isinstance(raw_port, bool):
+    if isinstance(raw_port, bool) or (
+        isinstance(raw_port, float) and not raw_port.is_integer()
+    ):
         raise ValueError("Proxy port must be an integer")
     try:
         port = int(raw_port or 0)
@@ -253,6 +255,8 @@ def load_config(config_path: Path) -> LoadedConfig:
     raw_api_id = data.get("api_id")
     if isinstance(raw_api_id, bool) or raw_api_id is None:
         raise ValueError("Config is missing a valid integer api_id")
+    if isinstance(raw_api_id, float) and not raw_api_id.is_integer():
+        raise ValueError("Config api_id must be an integer")
     try:
         api_id = int(raw_api_id)
     except (TypeError, ValueError) as exc:

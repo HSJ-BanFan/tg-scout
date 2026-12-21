@@ -86,7 +86,9 @@ def _normalize_rules_payload(raw: Any) -> dict[str, Any]:
     ]
 
     threshold = raw.get("multi_bot_threshold", DEFAULT_MULTI_BOT_THRESHOLD)
-    if isinstance(threshold, bool):
+    if isinstance(threshold, bool) or (
+        isinstance(threshold, float) and not threshold.is_integer()
+    ):
         raise ValueError("rules.multi_bot_threshold must be an integer")
     try:
         base["multi_bot_threshold"] = int(threshold)

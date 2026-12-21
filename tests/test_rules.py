@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,27 @@ from tg_scout.rules import (
     is_chat_blocked,
     normalize_for_spam,
 )
+
+
+@pytest.mark.parametrize("value", [1.9, 0.9, -1.9, True, False])
+def test_rules_reject_non_integer_threshold(tmp_path: Path, value: object) -> None:
+    path = tmp_path / "rules.json"
+    content = json.dumps({"multi_bot_threshold": value})
+    path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="rules.multi_bot_threshold must be an integer"):
+        RulesStore(path).load()
+    assert path.read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize("value, expected", [(2, 2), ("2", 2), (2.0, 2), (0, 0), (-1, -1)])
+def test_rules_preserve_integer_threshold(tmp_path: Path, value: object, expected: int) -> None:
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps({"multi_bot_threshold": value}), encoding="utf-8")
+
+    loaded = RulesStore(path).load()
+    assert loaded["multi_bot_threshold"] == expected
+    assert type(loaded["multi_bot_threshold"]) is int
 
 
 def test_rules_store_crud_and_regex_validation(tmp_path: Path) -> None:

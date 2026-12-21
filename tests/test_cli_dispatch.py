@@ -11,6 +11,38 @@ from tg_scout.rules import RulesStore
 from tg_scout.session import RateLimitError, SessionConflictError
 
 
+@pytest.mark.parametrize("command, action", [("cursors", "list"), ("rules", "show")])
+@pytest.mark.parametrize("before, after, expected", [
+    ([], [], "json"),
+    (["--format", "json"], [], "json"),
+    (["--format", "md"], [], "md"),
+    ([], ["--format", "json"], "json"),
+    ([], ["--format", "md"], "md"),
+    (["--format", "md"], ["--format", "json"], "json"),
+    (["--format", "json"], ["--format", "md"], "md"),
+])
+def test_cli_nested_format_positions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    action: str,
+    before: list[str],
+    after: list[str],
+    expected: str,
+) -> None:
+    monkeypatch.setenv("TG_SCOUT_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("TG_SCOUT_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("TG_SCOUT_SESSION", str(tmp_path / "absent.session"))
+
+    assert cli.main([command, *before, action, *after]) == 0
+    output = capsys.readouterr().out
+    if expected == "md":
+        assert output.startswith(f"# {command.title()}\n")
+    else:
+        assert json.loads(output)["kind"] == command
+
+
 def test_cli_status_dispatches_and_outputs_json(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
