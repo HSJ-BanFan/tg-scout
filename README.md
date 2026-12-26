@@ -51,16 +51,18 @@ If `~/.config/tg-scout/` does not exist yet and you already use `astrbot_plugin_
 
 ## Commands
 
-- `tg-scout status` — Verify config, redacted proxy mode, and session authorization.
+All commands and subcommands also accept `-h` or `--help`.
+
+- `tg-scout status [--format json|md]` — Verify config, redacted proxy mode, and session authorization.
 - `tg-scout folders [--include-empty] [--format json|md]` — List Telegram folders with allowed channel/group counts.
 - `tg-scout chats [--folder <name>] [--kind channel|group] [--query <text>] [--archived] [--format json|md]` — List allowed channels and groups (with `blocked_by_rule`).
 - `tg-scout topics <chat> [--limit 50] [--format json|md]` — List forum topics for a forum supergroup.
-- `tg-scout read <chat> [--since 24h] [--until <time>] [--search <kw>] [--topic <id>] [--cursor <name>] [--commit] [--limit 50] [--max-chars 24000] [--exclude-bots] [--min-views N] [--offset-id ID] [--drop-noise] [--ignore-rules] [--format json|md]` — Read messages from an allowed channel or group.
-- `tg-scout digest --folder <name> [--since 24h] [--per-chat 15] [--cursor <name>] [--commit] [--exclude-bots] [--min-views N] [--max-chars 30000] [--drop-noise] [--ignore-rules] [--no-dedup] [--format json|md]` — Digest messages across all allowed chats in a folder.
-- `tg-scout thread <chat> <message_id> [--limit 50] [--format json|md]` — Read discussion comments or replies for a message.
-- `tg-scout media <chat> <message_ids...> --out <dir> [--max-mb 25]` — Download selected media attachments safely.
-- `tg-scout cursors [list|commit <name> [--chat <chat>]|reset <name> [--chat <chat>] [--pending-only]]` — Inspect, atomically commit staged pending watermarks, or reset named incremental cursors.
-- `tg-scout rules [show|add-stopword <word>|rm-stopword <word>|add-regex <name> <pattern>|rm-regex <name>|block-chat <ref>|unblock-chat <ref>|block-sender <ref>|unblock-sender <ref>|reset]` — Manage local noise-filtering and block rules (`rules.json`).
+- `tg-scout read <chat> [--since 24h] [--until <time>] [--search <kw>] [--topic <id>] [--cursor <name>] [--commit] [--limit 50] [--max-chars 24000] [--max-message-chars 2000] [--exclude-bots] [--min-views N] [--has-media] [--has-links] [--min-id ID] [--offset-id ID] [--drop-noise] [--ignore-rules] [--format json|md]` — Read messages from an allowed channel or group.
+- `tg-scout digest --folder <name> [--since 24h] [--per-chat 15] [--cursor <name>] [--commit] [--exclude-bots] [--min-views N] [--has-media] [--has-links] [--max-chars 30000] [--max-message-chars 2000] [--drop-noise] [--ignore-rules] [--no-dedup] [--format json|md]` — Digest messages across all allowed chats in a folder.
+- `tg-scout thread <chat> <message_id> [--limit 50] [--max-chars 24000] [--max-message-chars 2000] [--format json|md]` — Read discussion comments or replies for a message.
+- `tg-scout media <chat> <message_ids...> --out <dir> [--max-mb 25] [--format json|md]` — Download selected media attachments safely.
+- `tg-scout cursors [list|commit <name> [--chat <chat>]|reset <name> [--chat <chat>] [--pending-only]] [--format json|md]` — Inspect, atomically commit staged pending watermarks, or reset named incremental cursors.
+- `tg-scout rules [show|add-stopword <word>|rm-stopword <word>|add-regex <name> <pattern>|rm-regex <name>|block-chat <ref>|unblock-chat <ref>|block-sender <ref>|unblock-sender <ref>|reset] [--format json|md]` — Manage local noise-filtering and block rules (`rules.json`).
 
 Non-search reads with `--cursor` start oldest-first, including the first page of a new cursor. Searches do not stage pending watermarks. Inline `--commit` and staged commits preserve newer committed IDs; use `cursors reset` when you intentionally want to start over.
 
