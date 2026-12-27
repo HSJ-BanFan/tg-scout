@@ -132,11 +132,11 @@ class RulesStore:
     def add_stopword(self, word: str) -> bool:
         """Add a stopword rule. Returns True if added, False if already present."""
         cleaned = str(word).strip()
-        if not cleaned:
+        norm_target = normalize_for_spam(cleaned)
+        if not norm_target:
             raise ValueError("Stopword must not be empty")
         data = self.load()
-        norm_target = cleaned.casefold()
-        if any(item.casefold() == norm_target for item in data["stopwords"]):
+        if any(normalize_for_spam(item) == norm_target for item in data["stopwords"]):
             return False
         data["stopwords"].append(cleaned)
         self._save(data)
@@ -144,12 +144,14 @@ class RulesStore:
 
     def rm_stopword(self, word: str) -> bool:
         """Remove a stopword rule. Returns True if removed."""
-        cleaned = str(word).strip()
-        if not cleaned:
-            return False
+        norm_target = normalize_for_spam(str(word))
+        if not norm_target:
+            raise ValueError("Stopword must not be empty")
         data = self.load()
-        norm_target = cleaned.casefold()
-        kept = [item for item in data["stopwords"] if item.casefold() != norm_target]
+        kept = [
+            item for item in data["stopwords"]
+            if normalize_for_spam(item) != norm_target
+        ]
         if len(kept) == len(data["stopwords"]):
             return False
         data["stopwords"] = kept
@@ -338,15 +340,17 @@ def detect_noise_flags(
         if len(bot_mentions) >= threshold:
             flags.append("multi_bot_mention")
 
+    matched_stopwords: set[str] = set()
     for word in active_rules["stopwords"]:
         raw_word = _strip_invisible(unicodedata.normalize("NFKC", word)).casefold().strip()
         norm_word = normalize_for_spam(word)
+        if norm_word in matched_stopwords:
+            continue
         if (raw_word and raw_word in nfkc_lower) or (
             norm_word and norm_word in norm_text
         ):
-            flag = f"stopword:{word}"
-            if flag not in flags:
-                flags.append(flag)
+            flags.append(f"stopword:{word}")
+            matched_stopwords.add(norm_word)
 
     for rule in active_rules["regex"]:
         name = rule["name"]
