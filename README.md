@@ -47,7 +47,12 @@ If `~/.config/tg-scout/` does not exist yet and you already use `astrbot_plugin_
 | --- | --- | --- |
 | `TG_SCOUT_CONFIG` | Env -> `~/.config/tg-scout/config.json` -> `~/.astrbot/...` | Config JSON (`api_id`, `api_hash`, optional `proxy_config` / `proxy`) |
 | `TG_SCOUT_SESSION` | Env -> `~/.config/tg-scout/user_session.session` -> `~/.astrbot/...` | Telethon SQLite `.session` opened with `?mode=ro` |
+| `TG_SCOUT_PROXY` | Nonempty env -> config `proxy_config` -> config `proxy` -> direct | Explicit proxy URL for tg-scout, with authentication redacted in diagnostics |
 | `TG_SCOUT_STATE_DIR` | Windows: `%LOCALAPPDATA%\tg-scout`<br>macOS/Linux: `~/.local/state/tg-scout` | Local state (`account.lock`, `cursors.json`, `cursors_pending.json`, `rules.json`, `dialogs_cache.json`) |
+
+Set `TG_SCOUT_PROXY` on tg-scout invocation processes to route the existing configuration and read-only session through an explicitly chosen proxy. It uses the same URL parser as the config `proxy` field, including HTTP and SOCKS URLs with a host and port. A valid override takes precedence over both config proxy fields; the API configuration is still required.
+
+An unset, empty, or whitespace-only value preserves the existing config proxy behavior. A nonempty invalid value fails before configuration contents, sessions, or network connections are read, with an error that does not include the URL or proxy credentials. Ambient `HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY` are ignored. Windows installations include Telethon’s native asynchronous `python-socks` backend.
 
 ## Commands
 

@@ -240,6 +240,16 @@ def _parse_proxy_url(proxy_url: object) -> tuple[tuple[Any, ...] | None, str]:
 
 def load_config(config_path: Path) -> LoadedConfig:
     """Load and validate Telegram API credentials and fail-closed proxy settings."""
+    raw_proxy_override = os.environ.get("TG_SCOUT_PROXY", "").strip()
+    proxy_override: tuple[tuple[Any, ...] | None, str] | None = None
+    if raw_proxy_override:
+        try:
+            proxy_override = _parse_proxy_url(raw_proxy_override)
+        except ValueError:
+            raise ValueError(
+                "Invalid TG_SCOUT_PROXY: expected a proxy URL with a supported scheme, host and port"
+            ) from None
+
     path = Path(config_path)
     if not path.exists():
         raise FileNotFoundError(f"Config file not found: {path}")
@@ -275,7 +285,9 @@ def load_config(config_path: Path) -> LoadedConfig:
     proxy_tuple: tuple[Any, ...] | None = None
     proxy_redacted = "direct"
 
-    if proxy_config is not None:
+    if proxy_override is not None:
+        proxy_tuple, proxy_redacted = proxy_override
+    elif proxy_config is not None:
         if not isinstance(proxy_config, dict):
             raise ValueError("proxy_config must be a JSON object")
         proxy_tuple, proxy_redacted = _parse_proxy_config(proxy_config)
