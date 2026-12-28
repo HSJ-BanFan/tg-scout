@@ -13,6 +13,10 @@ Strictly read-only CLI (`tg-scout`) for reading subscribed Telegram **channels**
 - Searching channel/group discussions or inspecting post comment threads.
 - Gathering curated inspiration, citation URLs, and selective visual assets (`Content Studio`).
 
+## Configuration
+
+Set `TG_SCOUT_PROXY` only on tg-scout invocation processes when an explicit HTTP or SOCKS proxy is needed. A nonempty valid URL overrides config `proxy_config` and `proxy` without changing configuration/session discovery or editing shared settings. Unset, empty, and whitespace-only values preserve existing config behavior. Nonempty invalid values fail before configuration contents, session loading, or network connections, without exposing the URL or proxy credentials. Generic `HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY` do not select a route.
+
 ## Recommended Bot Workflow
 
 1. **Discover targets** with `folders` and `chats` (and `topics <chat>` for forum supergroups; `chats` marks muted feeds with `blocked_by_rule`).
