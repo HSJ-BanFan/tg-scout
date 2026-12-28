@@ -26,6 +26,8 @@ Strictly read-only CLI (`tg-scout`) for reading subscribed Telegram **channels**
 
 ## CLI Reference
 
+All commands and subcommands also accept `-h` or `--help`.
+
 Verify session authorization and proxy health when troubleshooting:
 
 ```bash
