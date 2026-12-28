@@ -30,6 +30,8 @@ Set `TG_SCOUT_PROXY` only on tg-scout invocation processes when an explicit HTTP
 
 ## CLI Reference
 
+All commands and subcommands also accept `-h` or `--help`.
+
 Verify session authorization and proxy health when troubleshooting:
 
 ```bash
