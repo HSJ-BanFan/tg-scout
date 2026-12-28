@@ -12,6 +12,7 @@ requires-python = ">=3.12"
 dependencies = [
     "telethon>=1.42.0,<1.43.0",
     "pysocks>=1.7.1",
+    "python-socks[asyncio]>=3.2.2; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
